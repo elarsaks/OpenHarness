@@ -1,0 +1,61 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: openharness-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
+    entrypoint:
+      [
+        "/bin/sh",
+        "-c",
+        "for i in 1 2 3 4 5 6 7 8 9 10; do ollama pull \"$$OLLAMA_MODEL\" && exit 0; echo \"ollama pull retry $$i/10\"; sleep 2; done; echo \"ollama pull failed after retries; continuing\"; exit 0",
+      ]
+    restart: "no"
+
+  openharness:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: openharness-cli
+    depends_on:
+      ollama:
+        condition: service_healthy
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - openharness-home:/root/.openharness
+      - ohmo-home:/root/.ohmo
+    environment:
+      OPENHARNESS_PROFILE: openai-compatible
+      OPENHARNESS_PROVIDER: openai
+      OPENHARNESS_API_FORMAT: openai
+      OPENHARNESS_BASE_URL: http://ollama:11434/v1
+      OPENHARNESS_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
+      OPENHARNESS_OPENAI_API_KEY: ${OPENHARNESS_OPENAI_API_KEY:-ollama}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-ollama}
+    stdin_open: true
+    tty: true
+    command: ["tail", "-f", "/dev/null"]
+
+volumes:
+  ollama-data:
+  openharness-home:
+  ohmo-home:
